@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GLOBAL ALPHA TERMINAL v2.0</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600;700&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+  
+  <style>
+    :root {
+      --bg-base: #030712;      --bg-panel: #0b1329;     --bg-card: #111c44;
+      --border: #1e293b;       --border-focus: #d4af37; --text-main: #f1f5f9;
+      --text-muted: #64748b;   --gold: #d4af37;         --gold-dim: rgba(212, 175, 55, 0.15);
+      --bull: #10b981;         --bull-dim: rgba(16, 185, 129, 0.12);
+      --bear: #ef4444;         --bear-dim: rgba(239, 68, 68, 0.12);
+      --blue: #3b82f6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg-base); color: var(--text-main);
+      font-family: 'Noto Sans KR', sans-serif; font-size: 11px;
+      line-height: 1.4; overflow-x: hidden;
+    }
+    .mono { font-family: 'IBM Plex Mono', monospace; }
+    
+    /* 블룸버그 터미널 스타일 스크롤바 */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: var(--bg-base); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--gold); }
+
+    /* 레이아웃 정의 */
+    .terminal-grid {
+      display: grid; gap: 10px; padding: 10px;
+      grid-template-columns: 320px minmax(0, 1fr) 360px;
+      height: calc(100vh - 75px);
+    }
+    .panel {
+      background: var(--bg-panel); border: 1px solid var(--border);
+      border-radius: 4px; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .panel-header {
+      padding: 6px 10px; border-bottom: 1px solid var(--border);
+      background: linear-gradient(90deg, rgba(212,175,55,0.06), transparent);
+      font-size: 11px; font-weight: 700; color: var(--gold);
+      letter-spacing: 0.5px; display: flex; justify-content: space-between; align-items: center;
+    }
+    
+    /* 티커 테이프 애니메이션 */
+    .ticker-tape {
+      background: #000; border-bottom: 1px solid var(--border);
+      overflow: hidden; white-space: nowrap; padding: 5px 0; display: flex;
+    }
+    .ticker-wrap { display: inline-block; animation: scrollTicker 50s linear infinite; }
+    @keyframes scrollTicker {
+      0% { transform: translate3d(0, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
+    }
+    .ticker-item { display: inline-flex; align-items: center; margin-right: 25px; font-size: 11px; }
+
+    /* 테이블 공통 공정 공정 스타일 */
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: right; padding: 5px 8px; font-size: 10px; color: var(--text-muted); border-bottom: 1px solid var(--border); font-weight: 500; }
+    th:first-child { text-align: left; }
+    td { padding: 5px 8px; text-align: right; border-bottom: 1px solid rgba(30,41,59,0.5); }
+    td:first-child { text-align: left; }
+    tr:hover td { background: rgba(212,175,55,0.03); }
+
+    .up { color: var(--bull); }
+    .down { color: var(--bear); }
+    .flat { color: var(--text-muted); }
+    
+    /* 탭 메뉴 */
+    .tabs { display: flex; border-bottom: 1px solid var(--border); background: rgba(0,0,0,0.2); }
+    .tab-btn { padding: 6px 12px; font-size: 10.5px; font-weight: 600; cursor: pointer; color: var(--text-muted); border-bottom: 2px solid transparent; }
+    .tab-btn.active { color: var(--gold); border-color: var(--gold); background: rgba(212,175,55,0.03); }
+
+    /* 드롭다운 포포버 */
+    .search-popover {
+      position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-panel);
+      border: 1px solid var(--gold); border-top: none; max-height: 250px; overflow-y: auto;
+      z-index: 50; display: none; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    .search-row { padding: 6px 10px; display: flex; justify-content: space-between; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .search-row:hover { background: var(--gold-dim); }
+  </style>
+</head>
+<body>
+
+  <div class="bg-black text-white px-4 py-2 flex justify-between items-center border-b border-slate-800">
+    <div class="flex items-center gap-3">
+      <span class="text-xs font-bold px-1.5 py-0.5 bg-amber-500 text-black rounded-sm mono">BBG TYPE</span>
+      <h1 class="text-sm font-black tracking-widest text-amber-400 mono">GLOBAL ALPHA INTEGRATED TERMINAL</h1>
+    </div>
+    <div class="flex items-center gap-4 text-xs">
+      <button onclick="toggleModal('ingestModal')" class="bg-slate-900 border border-amber-500/40 text-amber-400 px-2.5 py-1 rounded hover:bg-amber-500/10 transition font-medium">📥 데이터 인젝션 콘솔</button>
+      <div class="flex items-center gap-1.5">
+        <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span id="statusLabel" class="text-slate-400 font-medium">SYSTEM LIVE (PROXIED)</span>
+      </div>
+      <div id="liveClock" class="mono text-slate-300 font-bold">00:00:00</div>
+    </div>
+  </div>
+
+  <div class="ticker-tape font-mono" id="tickerTapeContainer">
+    <div class="ticker-wrap" id="tickerWrap">
+      </div>
+  </div>
+
+  <div class="terminal-grid">
+    
+    <div class="flex flex-direction flex-col gap-2.5">
+      
+      <div class="panel flex-1">
+        <div class="panel-header">
+          <span>💱 FOREIGN EXCHANGE (REAL-TIME)</span>
+        </div>
+        <div class="p-1">
+          <table class="mono text-[11px]">
+            <thead>
+              <tr><th>통화쌍</th><th>현재가</th><th>대비(%)</th></tr>
+            </thead>
+            <tbody id="fxTableBody">
+              </tbody>
+          </table>
+        </div>
+        <div class="p-2 border-t border-slate-800 bg-black/40">
+          <div class="text-[10px] text-amber-500 font-bold mb-1">💡 AI 거시 경제 인과 관계 요약</div>
+          <p id="fxNarrative" class="text-slate-400 leading-relaxed text-[10px]">
+            외인 국채 매수세 유입 조절 및 국내 증시 차익 실현성 매도 집중에 따른 원화 약세 압력 가중. 채권 금리 변동성에 동조화되어 상방 압력 유지 중.
+          </p>
+        </div>
+      </div>
+
+      <div class="panel flex-1">
+        <div class="panel-header"><span>🌐 GLOBAL EQUITY INDICES</span></div>
+        <div class="p-1 grid grid-cols-2 gap-1" id="globalIndicesGrid">
+          </div>
+      </div>
+
+      <div class="panel flex-1">
+        <div class="panel-header"><span>🛢️ COMMODITIES & ENERGY HUB</span></div>
+        <div class="p-1">
+          <table class="mono text-[11px]">
+            <thead>
+              <tr><th>자산군</th><th>가격</th><th>등락률</th><th>주요 드라이버 변수</th></tr>
+            </thead>
+            <tbody id="commodityTableBody">
+              </tbody>
+          </table>
+        </div>
+      </div>
+      
+      <div class="panel" style="height: 110px;">
+        <div class="panel-header"><span>📊 KRX MARKETFLOW (INSTITUTIONAL / FOREIGN)</span></div>
+        <div class="p-2 grid grid-cols-3 gap-2 text-center" id="marketFlowContainer">
+          <div class="bg-slate-900 p-1.5 border border-slate-800 rounded">
+            <div class="text-slate-500 text-[9px]">외국인 (Net)</div>
+            <div class="mono text-emerald-400 font-bold text-xs mt-1" id="flowForex">+2,410억</div>
+          </div>
+          <div class="bg-slate-900 p-1.5 border border-slate-800 rounded">
+            <div class="text-slate-500 text-[9px]">기관 (Net)</div>
+            <div class="mono text-rose-500 font-bold text-xs mt-1" id="flowInst">-1,150억</div>
+          </div>
+          <div class="bg-slate-900 p-1.5 border border-slate-800 rounded">
+            <div class="text-slate-500 text-[9px]">개인 (Net)</div>
+            <div class="mono text-rose-500 font-bold text-xs mt-1" id="flowRetail">-1,260억</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex flex-direction flex-col gap-2.5">
+      
+      <div class="panel p-2 bg-slate-950 relative">
+        <div class="flex gap-2 items-center">
+          <span class="text-amber-500 font-mono font-bold shrink-0">TICKER FINDER ></span>
+          <div class="relative flex-1">
+            <input type="text" id="tickerSearchInput" placeholder="종목명 또는 단축코드를 입력하세요 (예: 한화, 삼성, 012450)..." 
+                   class="w-full bg-slate-900 border border-slate-700 text-white px-2 py-1 text-xs focus:outline-none focus:border-amber-500 font-mono">
+            <div id="searchPopover" class="search-popover"></div>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1 mt-1.5" id="selectedChipsContainer"></div>
+      </div>
+
+      <div id="comparisonMatrixPanel" class="panel p-2 hidden bg-black/50 border border-amber-500/20">
+        <div class="text-[10px] text-amber-400 font-bold mb-1">📋 SELECTED TICKER MATRIX COMPARISON</div>
+        <div class="overflow-x-auto">
+          <table class="mono text-[10px]" id="matrixTable">
+            <thead>
+              <tr><th>종목</th><th>코드</th><th>현재가</th><th>거래량</th><th>PEGR</th><th>내재가치갭(DCF)</th></tr>
+            </thead>
+            <tbody id="matrixBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel flex-1">
+        <div class="panel-header">
+          <span id="chartActiveTitle">📈 ACTIVE ASSET COMPREHENSIVE CHART</span>
+          <span class="text-[10px] text-slate-400 font-mono" id="chartTimeframe">INTERVAL: 1 DAY (3-MONTH HISTORICAL)</span>
+        </div>
+        <div class="flex-1 p-2 relative min-h-[280px]">
+          <canvas id="terminalPrimaryChart"></canvas>
+        </div>
+      </div>
+
+      <div class="panel h-[160px]">
+        <div class="panel-header"><span id="newsPanelHeader">📰 ACTIVE STOCK REAL-TIME NEWS & DISCLOSURES</span></div>
+        <div class="overflow-y-auto flex-1 divide-y divide-slate-800" id="stockNewsFeed">
+          </div>
+      </div>
+    </div>
+
+    <div class="flex flex-direction flex-col gap-2.5">
+      
+      <div class="panel border-rose-900/50 bg-gradient-to-br from-rose-950/20 to-transparent">
+        <div class="panel-header border-rose-900/40 text-rose-400"><span>🚨 GEOPOLITICAL RISK & MACRO CRISIS TRACKER</span></div>
+        <div class="p-2.5">
+          <div class="flex justify-between items-center mb-1">
+            <span class="bg-rose-600 text-white text-[9px] px-1 font-bold rounded-sm">CRITICAL WAR PREMIUM</span>
+            <span class="text-slate-500 mono text-[9px]" id="geopoliticalTime">FLASH NEWS</span>
+          </div>
+          <h4 class="font-bold text-slate-200 text-xs mb-1" id="geopoliticalTitle">중동 호르무즈 해협 물리적 분쟁 리스크 장기화 우려</h4>
+          <p class="text-slate-400 text-[10px] leading-relaxed" id="geopoliticalDesc">
+            에너지 터미널 공급 제한 루머 확산 및 공급망 병목 지표 최고치 경신. 인플레이션 고착화 리프라이싱 반영에 따른 방산 섹터의 중장기 전략적 가치 부각.
+          </p>
+        </div>
+      </div>
+
+      <div class="panel flex-1">
+        <div class="tabs">
+          <div class="tab-btn active" id="tabMomentumBtn" onclick="switchQuantTab('momentum')">🔥 모멘텀 급등주</div>
+          <div class="tab-btn" id="tabValueBtn" onclick="switchQuantTab('value')">💎 내재가치 저평가(DCF/PEGR)</div>
+        </div>
+        
+        <div id="panelTabMomentum" class="flex-1 overflow-y-auto p-1">
+          <table class="text-[11px] mono">
+            <thead>
+              <tr><th>종목명</th><th>현재가</th><th>등락률</th><th>Score</th><th>기술시그널</th></tr>
+            </thead>
+            <tbody id="momentumScreenTbody"></tbody>
+          </table>
+        </div>
+
+        <div id="panelTabValue" class="flex-1 overflow-y-auto p-1 hidden">
+          <table class="text-[11px] mono">
+            <thead>
+              <tr><th>종목명</th><th>현재가</th><th>공정가치(DCF)</th><th>괴리율</th><th>PEGR</th></tr>
+            </thead>
+            <tbody id="valueScreenTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel flex-1">
+        <div class="panel-header"><span>🤖 AI TACTICAL PORTFOLIO MODEL (EVENT-DRIVEN)</span></div>
+        <div class="p-2 overflow-y-auto flex-1 space-y-2 text-[10px]" id="portfolioContainer">
+          
+          <div class="p-2 bg-slate-900 border border-slate-800 rounded">
+            <div class="flex justify-between items-center mb-1">
+              <span class="font-bold text-amber-400">🚀 방산 국산화 대사이클 (Long Strategy)</span>
+              <span class="text-emerald-400 font-bold">비중 45%</span>
+            </div>
+            <p class="text-slate-400 leading-relaxed mb-1">지정학적 리스크 심화에 따른 해외 수주잔고 급증 및 정밀 유도무기 대량 양산 국면 진입 가속화 수혜.</p>
+            <div class="text-slate-300 font-medium">구성안: <span class="text-amber-500">한화에어로스페이스, LIG넥스원, 현대로템</span></div>
+          </div>
+
+          <div class="p-2 bg-slate-900 border border-slate-800 rounded">
+            <div class="flex justify-between items-center mb-1">
+              <span class="font-bold text-blue-400">🏗️ 인프라 및 가치주 주주환원 (Yield Lock-in)</span>
+              <span class="text-emerald-400 font-bold">비중 35%</span>
+            </div>
+            <p class="text-slate-400 leading-relaxed mb-1">안정적 현금 흐름을 창출하는 터미널 및 도로망 인프라 자산 베이스의 기업 밸류업 프로그램 최대 타겟.</p>
+            <div class="text-slate-300 font-medium">구성안: <span class="text-blue-400">KB금융, 하나금융지주, 기아</span></div>
+          </div>
+
+          <div class="p-2 bg-slate-900 border border-slate-800 rounded">
+            <div class="flex justify-between items-center mb-1">
+              <span class="font-bold text-purple-400">📉 퀀트 롱숏 마켓 뉴트럴 (Long-Short)</span>
+              <span class="text-emerald-400 font-bold">비중 20%</span>
+            </div>
+            <p class="text-slate-400 leading-relaxed mb-1">DCF 내재가치 상방 갭이 큰 종목을 매수하고 이익 모멘텀 꺾인 오버밸류 테마주 숏 헤지 전술.</p>
+            <div class="text-slate-300 font-medium">구성안: <span class="text-purple-400">Long SK하이닉스 / Short 엔터 과열주</span></div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div id="ingestModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center hidden">
+    <div class="bg-slate-900 border border-amber-500 w-full max-w-2xl p-4 rounded shadow-2xl">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-2 mb-3">
+        <h3 class="text-sm font-bold text-amber-400 mono">[DATA BRIDGE CENTER] Colab Python Output Injection</h3>
+        <button onclick="toggleModal('ingestModal')" class="text-rose-500 font-bold text-sm">✕ CLOSE</button>
+      </div>
+      <p class="text-slate-400 text-[10px] mb-2">
+        Google Colab 크롤러 및 퀀트 스크리너에서 파싱된 전용 JSON 데이터를 붙여넣으면 대시보드의 실시간 시황 분석, 스크리너 테이블, 포트폴리오 알고리즘이 완전 고도화되어 동적 교체됩니다.
+      </p>
+      <textarea id="jsonConsoleTextArea" class="w-full h-64 bg-black border border-slate-800 p-2 text-emerald-400 text-[11px] font-mono focus:outline-none focus:border-amber-500" placeholder="// 여기에 추출한 JSON을 붙여넣으세요."></textarea>
+      <div class="flex justify-end gap-2 mt-3">
+        <button onclick="fillSampleJSONJson()" class="bg-slate-800 text-slate-300 px-3 py-1.5 text-xs rounded border border-slate-700 hover:bg-slate-700">예시 포맷 채우기</button>
+        <button onclick="applyInjectedData()" class="bg-amber-500 text-black px-4 py-1.5 text-xs font-bold rounded hover:bg-amber-400">데이터 강제 주입 실행</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ── [1] INTERNAL STOCK TICKER REFERENCE DATABASE (35 STOCKS) ── */
+    const LOCAL_STOCK_DB = [
+      { ticker: "005930.KS", name: "삼성전자", sector: "Tech", pegr: 0.85, dcfGap: 24.5, vol: "14.2M" },
+      { ticker: "000660.KS", name: "SK하이닉스", sector: "Tech", pegr: 0.62, dcfGap: 38.1, vol: "4.8M" },
+      { ticker: "012450.KS", name: "한화에어로스페이스", sector: "Defense", pegr: 0.45, dcfGap: 52.3, vol: "1.2M" },
+      { ticker: "079550.KS", name: "LIG넥스원", sector: "Defense", pegr: 0.41, dcfGap: 46.8, vol: "0.7M" },
+      { ticker: "047810.KS", name: "한국항공우주", sector: "Defense", pegr: 0.68, dcfGap: 19.4, vol: "0.9M" },
+      { ticker: "064350.KS", name: "현대로템", sector: "Defense", pegr: 0.51, dcfGap: 33.2, vol: "2.1M" },
+      { ticker: "272210.KS", name: "한화시스템", sector: "Defense", pegr: 0.58, dcfGap: 28.0, vol: "1.1M" },
+      { ticker: "005380.KS", name: "현대차", sector: "Automotive", pegr: 0.38, dcfGap: 41.5, vol: "0.8M" },
+      { ticker: "000270.KS", name: "기아", sector: "Automotive", pegr: 0.32, dcfGap: 49.0, vol: "1.5M" },
+      { ticker: "105560.KS", name: "KB금융", sector: "Finance", pegr: 0.44, dcfGap: 35.0, vol: "1.3M" },
+      { ticker: "055550.KS", name: "신한지주", sector: "Finance", pegr: 0.48, dcfGap: 29.5, vol: "1.1M" },
+      { ticker: "086790.KS", name: "하나금융지주", sector: "Finance", pegr: 0.42, dcfGap: 34.0, vol: "0.9M" },
+      { ticker: "373220.KS", name: "LG에너지솔루션", sector: "Battery", pegr: 1.45, dcfGap: -5.2, vol: "0.4M" },
+      { ticker: "006400.KS", name: "삼성SDI", sector: "Battery", pegr: 0.92, dcfGap: 18.2, vol: "0.3M" },
+      { ticker: "247540.KQ", name: "에코프로비엠", sector: "Battery", pegr: 2.10, dcfGap: -18.4, vol: "1.8M" },
+      { ticker: "003670.KS", name: "POSCO퓨처엠", sector: "Materials", pegr: 1.85, dcfGap: -12.0, vol: "0.5M" },
+      { ticker: "005490.KS", name: "POSCO홀딩스", sector: "Materials", pegr: 0.72, dcfGap: 21.0, vol: "0.6M" },
+      { ticker: "035420.KS", name: "NAVER", sector: "Tech", pegr: 0.81, dcfGap: 26.3, vol: "0.7M" },
+      { ticker: "035720.KS", name: "카카오", sector: "Tech", pegr: 1.15, dcfGap: 4.1, vol: "1.4M" },
+      { ticker: "207940.KS", name: "삼성바이오로직스", sector: "Bio", pegr: 1.65, dcfGap: 2.5, vol: "0.1M" },
+      { ticker: "068270.KS", name: "셀트리온", sector: "Bio", pegr: 1.21, dcfGap: 11.0, vol: "0.8M" },
+      { ticker: "066570.KS", name: "LG전자", sector: "Tech", pegr: 0.55, dcfGap: 35.4, vol: "0.6M" },
+      { ticker: "028260.KS", name: "삼성물산", sector: "Heavy", pegr: 0.61, dcfGap: 29.8, vol: "0.4M" },
+      { ticker: "329180.KS", name: "HD현대중공업", sector: "Heavy", pegr: 0.77, dcfGap: 22.0, vol: "0.3M" },
+      { ticker: "042660.KS", name: "한화오션", sector: "Heavy", pegr: 0.88, dcfGap: 15.5, vol: "1.6M" },
+      { ticker: "096770.KS", name: "SK이노베이션", sector: "Energy", pegr: 0.52, dcfGap: 42.1, vol: "0.8M" },
+      { ticker: "011200.KS", name: "HMM", sector: "Logistics", pegr: 0.49, dcfGap: 18.0, vol: "2.5M" },
+      { ticker: "034020.KS", name: "두산에너빌리티", sector: "Energy", pegr: 0.95, dcfGap: 14.0, vol: "3.2M" },
+      { ticker: "017670.KS", name: "SK텔레콤", sector: "Telecom", pegr: 0.70, dcfGap: 12.5, vol: "0.5M" },
+      { ticker: "030200.KS", name: "KT", sector: "Telecom", pegr: 0.65, dcfGap: 14.8, vol: "0.7M" },
+      { ticker: "352820.KS", name: "하이브", sector: "Entertainment", pegr: 1.35, dcfGap: 5.0, vol: "0.4M" },
+      { ticker: "035900.KQ", name: "JYP Ent.", sector: "Entertainment", pegr: 0.98, dcfGap: 16.2, vol: "0.3M" }
+    ];
+
+    /* ── [2] CORE CONFIGURATION & CONFIG CONSTANTS ── */
+    const PROXY_SERVER = 'https://api.allorigins.win/raw?url=';
+    const TICKERS = {
+      fx: ['USDKRW=X', 'EURKRW=X', '100JPYKRW=X', 'CNYKRW=X', 'GBPKRW=X', 'HKDKRW=X'],
+      macro: ['^KS11', '^KQ11', '^GSPC', '^IXIC', '^N225', '000001.SS', '^HSI', '^STOXX50E'],
+      commodities: [
+        { id: 'CL=F', name: 'WTI Crude', driver: '호르무즈 해협 위기 지정학 premium' },
+        { id: 'GC=F', name: 'Gold Futures', driver: '안전 자산 선호 헤지 집중' },
+        { id: 'SI=F', name: 'Silver Futures', driver: '태양광 인프라 실물 수요 연동' },
+        { id: 'HG=F', name: 'Copper Futures', driver: '전력 전선망 그리드 슈퍼사이클' },
+        { id: 'SLX',  name: 'Steel Proxy', driver: '방산 아머 플레이트 및 조선 수주' }
+      ]
+    };
+
+    // 상태 관리 시스템 컨텍스트
+    let dashboardState = {
+      activeTicker: "012450.KS", // Default: 한화에어로스페이스
+      activeName: "한화에어로스페이스",
+      selectedMultiple: ["012450.KS"], 
+      chartInstance: null,
+      isDemoMode: false
+    };
+
+    /* ── [3] INITIALIZER & CLOCK CORE ── */
+    document.addEventListener("DOMContentLoaded", () => {
+      initClock();
+      buildSearchEngine();
+      switchQuantTab('momentum');
+      renderScreenerTables();
+      
+      // 메인 마켓 루프 로드
+      refreshGlobalMarketData();
+      loadHistoricalChart(dashboardState.activeTicker, dashboardState.activeName);
+      loadStockSpecificNews(dashboardState.activeName);
+      
+      // 60초 주기 리프레시 루프 연동
+      setInterval(refreshGlobalMarketData, 60000);
+    });
+
+    function initClock() {
+      const clockEl = document.getElementById("liveClock");
+      setInterval(() => {
+        const now = new Date();
+        clockEl.innerText = now.toLocaleTimeString("ko-KR", { hour12: false });
+      }, 1000);
+    }
+
+    function toggleModal(id) {
+      const modal = document.getElementById(id);
+      modal.classList.toggle("hidden");
+    }
+
+    /* ── [4] YAHOO FINANCE API DATA LAYER ENGINE ── */
+    async function fetchFinanceData(url) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("Primary Fetch Failed");
+        return await response.json();
+      } catch (err) {
+        // CORS 프록시 우회 백업 트리거
+        const backupUrl = PROXY_SERVER + encodeURIComponent(url);
+        const backupResponse = await fetch(backupUrl);
+        return await backupResponse.json();
+      }
+    }
+
+    async function refreshGlobalMarketData() {
+      const allSymbols = [...TICKERS.fx, ...TICKERS.macro, ...TICKERS.commodities.map(c => c.id)];
+      const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${allSymbols.join(',')}`;
+      
+      try {
+        const data = await fetchFinanceData(url);
+        const quotes = data.quoteResponse.result;
+        const quoteMap = {};
+        quotes.forEach(q => { quoteMap[q.symbol] = q; });
+        
+        document.getElementById("statusLabel").innerText = "SYSTEM LIVE (CONNECTED)";
+        document.getElementById("statusLabel").className = "text-emerald-400 font-medium";
+        dashboardState.isDemoMode = false;
+        
+        renderFxSection(quoteMap);
+        renderMacroIndicesGridAndTape(quoteMap);
+        renderCommoditiesSection(quoteMap);
+      } catch (e) {
+        console.error("실시간 마켓 데이터 파싱 실패 - 데모 모드 전환:", e);
+        document.getElementById("statusLabel").innerText = "OFFLINE DEMO MODE ACTIVE";
+        document.getElementById("statusLabel").className = "text-rose-500 font-medium";
+        dashboardState.isDemoMode = true;
+        renderDemoMarketData();
+      }
+    }
+
+    /* ── [5] UI ELEMENT RENDERERS (FX, MACRO, TAPE, COMMODITIES) ── */
+    const numFmt = (v, d = 2) => v !== undefined ? v.toLocaleString('ko-KR', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
+
+    function renderFxSection(map) {
+      const tbody = document.getElementById("fxTableBody");
+      let html = "";
+      TICKERS.fx.forEach(symbol => {
+        const q = map[symbol];
+        if (!q) return;
+        const pct = q.regularMarketChangePercent || 0;
+        const signClass = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+        const arrow = pct > 0 ? "▲" : pct < 0 ? "▼" : "━";
+        html += `
+          <tr>
+            <td class="font-bold text-slate-300">${q.shortName || symbol.replace('=X','')}</td>
+            <td class="mono font-semibold">${numFmt(q.regularMarketPrice)}</td>
+            <td class="${signClass} mono">${arrow} ${numFmt(Math.abs(pct))}%</td>
+          </tr>`;
+      });
+      tbody.innerHTML = html;
+    }
+
+    function renderMacroIndicesGridAndTape(map) {
+      const grid = document.getElementById("globalIndicesGrid");
+      const tape = document.getElementById("tickerWrap");
+      
+      let gridHtml = "";
+      let tapeHtml = "";
+      
+      TICKERS.macro.forEach(symbol => {
+        const q = map[symbol];
+        if (!q) return;
+        const price = q.regularMarketPrice || 0;
+        const pct = q.regularMarketChangePercent || 0;
+        const signClass = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+        const arrow = pct > 0 ? "▲" : pct < 0 ? "▼" : "━";
+        const name = q.shortName || symbol;
+        
+        gridHtml += `
+          <div class="bg-slate-900 border border-slate-800 p-2 rounded cursor-pointer hover:border-amber-500 transition" onclick="loadHistoricalChart('${symbol}', '${name}')">
+            <div class="text-slate-400 font-medium text-[10px]">${name}</div>
+            <div class="text-xs font-bold mono mt-0.5">${numFmt(price, 1)}</div>
+            <div class="${signClass} text-[10px] mono mt-0.5">${arrow} ${numFmt(Math.abs(pct))}%</div>
+          </div>`;
+          
+        tapeHtml += `
+          <span class="ticker-item">
+            <span class="text-slate-400 mr-1">${name}:</span>
+            <span class="mono font-bold text-white mr-1.5">${numFmt(price,1)}</span>
+            <span class="${signClass} mono text-[10px] font-bold">${arrow} ${numFmt(Math.abs(pct))}%</span>
+          </span>`;
+      });
+      
+      grid.innerHTML = gridHtml;
+      // 무한 루프 스크롤을 위해 더블 패킹
+      tape.innerHTML = tapeHtml + tapeHtml;
+    }
+
+    function renderCommoditiesSection(map) {
+      const tbody = document.getElementById("commodityTableBody");
+      let html = "";
+      TICKERS.commodities.forEach(item => {
+        const q = map[item.id];
+        if (!q) return;
+        const pct = q.regularMarketChangePercent || 0;
+        const signClass = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+        const arrow = pct > 0 ? "▲" : pct < 0 ? "▼" : "━";
+        html += `
+          <tr>
+            <td class="font-bold text-slate-300 cursor-pointer hover:text-amber-400" onclick="loadHistoricalChart('${item.id}', '${item.name}')">${item.name}</td>
+            <td class="mono">${numFmt(q.regularMarketPrice)}</td>
+            <td class="${signClass} mono">${arrow} ${numFmt(Math.abs(pct))}%</td>
+            <td class="text-slate-400 text-[10px] font-sans">${item.driver}</td>
+          </tr>`;
+      });
+      tbody.innerHTML = html;
+    }
+
+    function renderDemoMarketData() {
+      // API 통신 차단 대비 가상 정밀 렌더러 로직
+      const mockMap = {};
+      [...TICKERS.fx, ...TICKERS.macro].forEach(ticker => {
+        mockMap[ticker] = { shortName: ticker, regularMarketPrice: 1250.5, regularMarketChangePercent: 0.45 };
+      });
+      TICKERS.commodities.forEach(c => {
+        mockMap[c.id] = { shortName: c.name, regularMarketPrice: 85.3, regularMarketChangePercent: -1.2 };
+      });
+      renderFxSection(mockMap);
+      renderMacroIndicesGridAndTape(mockMap);
+      renderCommoditiesSection(mockMap);
+    }
+
+    /* ── [6] INTERACTIVE CHARTING ENGINE (CHART.JS INTEGRATION) ── */
+    async function loadHistoricalChart(symbol, labelName) {
+      document.getElementById("chartActiveTitle").innerText = `📈 ACTIVE: ${labelName} (${symbol})`;
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=3mo`;
+      
+      let labels = [];
+      let closePrices = [];
+      
+      if (!dashboardState.isDemoMode) {
+        try {
+          const data = await fetchFinanceData(url);
+          const chartResult = data.chart.result[0];
+          const timestamps = chartResult.timestamp;
+          const quotes = chartResult.indicators.quote[0].close;
+          
+          labels = timestamps.map(ts => {
+            const d = new Date(ts * 1000);
+            return `${d.getMonth()+1}/${d.getDate()}`;
+          });
+          closePrices = quotes;
+        } catch (e) {
+          console.error("차트 정보 획득 에러 -> 가상 변동 모형 적용", e);
+          generateMockChartArrays(labels, closePrices);
+        }
+      } else {
+        generateMockChartArrays(labels, closePrices);
+      }
+      
+      renderCanvasChart(labels, closePrices, labelName);
+    }
+
+    function generateMockChartArrays(labels, prices) {
+      let base = 100000;
+      for(let i=0; i<60; i++) {
+        labels.push(`M-${60-i}`);
+        base += (Math.random() - 0.48) * 3000;
+        prices.push(base);
+      }
+    }
+
+    function renderCanvasChart(labels, dataPoints, datasetLabel) {
+      const ctx = document.getElementById("terminalPrimaryChart").getContext("2d");
+      if (dashboardState.chartInstance) {
+        dashboardState.chartInstance.destroy();
+      }
+      
+      dashboardState.chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: datasetLabel,
+            data: dataPoints,
+            borderColor: '#d4af37',
+            borderWidth: 1.5,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            hoverBackgroundColor: '#d4af37',
+            fill: true,
+            backgroundColor: 'rgba(212, 175, 55, 0.02)',
+            tension: 0.05
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: {
+              grid: { color: '#1e293b', borderDash: [2, 4] },
+              ticks: { color: '#64748b', font: { size: 9 } }
+            },
+            y: {
+              position: 'right',
+              grid: { color: '#1e293b', borderDash: [2, 4] },
+              ticks: { color: '#64748b', font: { size: 9, family: 'IBM Plex Mono' } }
+            }
+          }
+        }
+      });
+    }
+
+    /* ── [7] BLOOMBERG TERMINAL STYLE DYNAMIC SEARCH ENGINE ── */
+    function buildSearchEngine() {
+      const input = document.getElementById("tickerSearchInput");
+      const popover = document.getElementById("searchPopover");
+      
+      input.addEventListener("input", () => {
+        const query = input.value.trim().toLowerCase();
+        if (!query) { popover.style.display = "none"; return; }
+        
+        const filtered = LOCAL_STOCK_DB.filter(s => 
+          s.name.toLowerCase().includes(query) || s.ticker.toLowerCase().includes(query)
+        );
+        
+        if (filtered.length === 0) {
+          popover.innerHTML = `<div class="p-2 text-slate-500 text-center">매칭 종목 없음</div>`;
+        } else {
+          let html = "";
+          filtered.forEach(item => {
+            const isChecked = dashboardState.selectedMultiple.includes(item.ticker) ? "checked" : "";
+            html += `
+              <div class="search-row" onclick="selectStockRow('${item.ticker}', '${item.name}', event)">
+                <div class="flex items-center gap-2">
+                  <input type="checkbox" ${isChecked} class="pointer-events-none" id="chk-${item.ticker}">
+                  <span class="font-bold text-slate-200">${item.name}</span>
+                </div>
+                <span class="mono text-amber-500">${item.ticker} [${item.sector}]</span>
+              </div>`;
+          });
+          popover.innerHTML = html;
+        }
+        popover.style.display = "block";
+      });
+
+      // 아웃사이드 클릭 핸들링 오프
+      document.addEventListener("click", (e) => {
+        if (!input.contains(e.target) && !popover.contains(e.target)) {
+          popover.style.display = "none";
+        }
+      });
+    }
+
+    function selectStockRow(ticker, name, event) {
+      event.stopPropagation();
+      const checkbox = document.getElementById(`chk-${ticker}`);
+      
+      if (dashboardState.selectedMultiple.includes(ticker)) {
